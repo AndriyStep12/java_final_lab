@@ -1,0 +1,165 @@
+@baseUrl = http://localhost:8080
+@clientId = demo-client-1
+
+### 1. Create flight (departing in 12h so check-in is allowed)
+POST {{baseUrl}}/api/flights
+Content-Type: application/json
+X-Client-Id: {{clientId}}
+
+{
+  "flightNumber": "PS101",
+  "origin": "KBP",
+  "destination": "WAW",
+  "departureTime": "2026-12-22T09:00:00Z",
+  "capacity": 3,
+  "price": 199.50
+}
+
+> {%
+    client.global.set("soonFlightId", response.body.id);
+%}
+
+### 2. Create flight (departing in 72h so cancellation is allowed)
+POST {{baseUrl}}/api/flights
+Content-Type: application/json
+X-Client-Id: {{clientId}}
+
+{
+  "flightNumber": "PS202",
+  "origin": "KBP",
+  "destination": "BER",
+  "departureTime": "2026-12-25T12:00:00Z",
+  "capacity": 2,
+  "price": 240.00
+}
+
+> {%
+    client.global.set("laterFlightId", response.body.id);
+%}
+
+### 3. List flights filtered by origin and destination
+GET {{baseUrl}}/api/flights?origin=KBP&destination=WAW
+X-Client-Id: {{clientId}}
+
+### 4. Create first passenger
+POST {{baseUrl}}/api/passengers
+Content-Type: application/json
+X-Client-Id: {{clientId}}
+
+{
+  "firstName": "Anna",
+  "lastName": "Koval",
+  "passportNumber": "AA123456",
+  "email": "anna.koval@example.com"
+}
+
+> {%
+    client.global.set("passenger1Id", response.body.id);
+%}
+
+### 5. Create second passenger
+POST {{baseUrl}}/api/passengers
+Content-Type: application/json
+X-Client-Id: {{clientId}}
+
+{
+  "firstName": "Ivan",
+  "lastName": "Petrenko",
+  "passportNumber": "BB654321",
+  "email": "ivan.petrenko@example.com"
+}
+
+> {%
+    client.global.set("passenger2Id", response.body.id);
+%}
+
+### 6. Check available seats before booking
+GET {{baseUrl}}/api/flights/{{soonFlightId}}/seats
+X-Client-Id: {{clientId}}
+
+### 7. Create booking on soon flight (status = CREATED)
+POST {{baseUrl}}/api/bookings
+Content-Type: application/json
+X-Client-Id: {{clientId}}
+
+{
+  "flightId": "{{soonFlightId}}",
+  "passengerId": "{{passenger1Id}}",
+  "seatNumber": "1"
+}
+
+> {%
+    client.global.set("bookingId", response.body.id);
+%}
+
+### 8. Confirm booking (CREATED -> CONFIRMED)
+POST {{baseUrl}}/api/bookings/{{bookingId}}/confirm
+X-Client-Id: {{clientId}}
+
+### 9. Check in booking (CONFIRMED -> CHECKED_IN, within 24h)
+POST {{baseUrl}}/api/bookings/{{bookingId}}/check-in
+X-Client-Id: {{clientId}}
+
+### 10. Verify booking status is CHECKED_IN
+GET {{baseUrl}}/api/bookings/{{bookingId}}
+X-Client-Id: {{clientId}}
+
+### 11. List bookings filtered by flight and status
+GET {{baseUrl}}/api/bookings?flightId={{soonFlightId}}&status=CHECKED_IN
+X-Client-Id: {{clientId}}
+
+### 12. Create booking on later flight and cancel (> 24h before departure)
+POST {{baseUrl}}/api/bookings
+Content-Type: application/json
+X-Client-Id: cancel-demo-client
+
+{
+  "flightId": "{{laterFlightId}}",
+  "passengerId": "{{passenger1Id}}",
+  "seatNumber": "1"
+}
+
+> {%
+    client.global.set("laterBookingId", response.body.id);
+%}
+
+###
+POST {{baseUrl}}/api/bookings/{{laterBookingId}}/cancel
+X-Client-Id: cancel-demo-client
+
+### 13. Negative (400 Bad Request): invalid flight payload
+POST {{baseUrl}}/api/flights
+Content-Type: application/json
+X-Client-Id: negative-demo-client
+
+{
+  "flightNumber": "",
+  "origin": "KBP",
+  "destination": "KBP",
+  "departureTime": "2026-12-25T12:00:00Z",
+  "capacity": 0,
+  "price": -10
+}
+
+### 14. Negative (404 Not Found): missing booking
+GET {{baseUrl}}/api/bookings/missing-id
+X-Client-Id: negative-demo-client
+
+### 15. Negative (409 Conflict): seat already booked
+POST {{baseUrl}}/api/bookings
+Content-Type: application/json
+X-Client-Id: negative-demo-client
+
+{
+  "flightId": "{{soonFlightId}}",
+  "passengerId": "{{passenger2Id}}",
+  "seatNumber": "1"
+}
+
+### 16. Negative (409 Conflict): cancel already checked-in booking
+POST {{baseUrl}}/api/bookings/{{bookingId}}/cancel
+X-Client-Id: negative-demo-client
+
+### 17. Rate limit demo (429 Too Many Requests): send this request 11+ times within 1 minute
+GET {{baseUrl}}/api/flights
+X-Client-Id: bot-client-test
